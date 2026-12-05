@@ -62,7 +62,24 @@ if (-not $SkipBuild) {
   [Environment]::SetEnvironmentVariable($flagVar, '-C target-feature=+crt-static')
   # Fail the build (rather than warn) if the icon/VERSIONINFO can't be embedded.
   $env:FILMCRAFT_REQUIRE_WINRES = '1'
-  Invoke-Native "cargo build ($Target)" { cargo build --release --locked -p filmcraft -p filmcraft-cli --target $Target }
+  # rav1d uses preprocessed ARM64 assembly (.S), which MSVC cl.exe ignores.
+  # Change only the target C compiler; leave Rust's MSVC ABI and linker alone.
+  $previousArm64CC = $env:CC_aarch64_pc_windows_msvc
+  try {
+    if ($Arch -eq 'arm64' -and -not $previousArm64CC -and -not ${env:CC_aarch64-pc-windows-msvc}) {
+      $clang = Get-Command clang-cl.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+      $clangPath = if ($clang) { $clang.Source } else { Join-Path $env:ProgramFiles 'LLVM\bin\clang-cl.exe' }
+      if (-not (Test-Path -LiteralPath $clangPath -PathType Leaf)) {
+        throw 'ARM64 packaging needs clang-cl.exe to assemble rav1d. Install LLVM or set CC_aarch64_pc_windows_msvc.'
+      }
+      # cc-rs treats an existing path (including spaces) as a single executable.
+      $env:CC_aarch64_pc_windows_msvc = $clangPath
+      Write-Output "Using $clangPath for $Target C and assembly"
+    }
+    Invoke-Native "cargo build ($Target)" { cargo build --release --locked -p filmcraft -p filmcraft-cli --target $Target }
+  } finally {
+    if ($Arch -eq 'arm64') { $env:CC_aarch64_pc_windows_msvc = $previousArm64CC }
+  }
 }
 
 $Bin = Join-Path $TargetDir "$Target\release"
