@@ -11,7 +11,7 @@ on:
   schedule:
     - cron: "41 4 * * *"
   push:
-    branches: [release]
+    branches: [release, ci/windows-arm64-clang-cl-validation]
   pull_request:
     paths:
       - .github/workflows/windows-arm64.yml
