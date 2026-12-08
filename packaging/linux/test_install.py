@@ -12,12 +12,12 @@ import unittest
 
 
 HERE = Path(__file__).resolve().parent
-APP_ID = "ai.storyteller.filmcraft"
+APP_ID = "local.youcraft.player"
 
 
 class InstallTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="filmcraft-install-")
+        self.temp = tempfile.TemporaryDirectory(prefix="youcraft-install-")
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.bundle = self.root / "extracted bundle"
@@ -28,11 +28,11 @@ class InstallTests(unittest.TestCase):
         shutil.copyfile(
             HERE / f"{APP_ID}.desktop", self.share / "applications" / f"{APP_ID}.desktop"
         )
-        for name in ("filmcraft", "filmcraft-cli"):
+        for name in ("youcraft", "youcraft-cli"):
             (self.bundle / "bin" / name).write_text(
                 '#!/bin/sh\nprintf \'%s\\n\' "$0" "$@" > "$(dirname "$0")/launched"\n'
             )
-        for path in ("doc/filmcraft/LICENSE-MIT", "icons/hicolor/test", "mime/packages/test.xml"):
+        for path in ("doc/youcraft/LICENSE-MIT", "icons/hicolor/test", "mime/packages/test.xml"):
             target = self.share / path
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text("fixture\n")
@@ -50,20 +50,20 @@ class InstallTests(unittest.TestCase):
         other.parent.mkdir(parents=True)
         other.write_text("unrelated\n")
         for version in ("first", "updated"):
-            (self.bundle / "share/doc/filmcraft/LICENSE-MIT").write_text(version)
+            (self.bundle / "share/doc/youcraft/LICENSE-MIT").write_text(version)
             result = self.install("--prefix", prefix)
             self.assertEqual(result.returncode, 0, result.stderr)
-            for name in ("filmcraft", "filmcraft-cli"):
+            for name in ("youcraft", "youcraft-cli"):
                 self.assertTrue(os.access(prefix / "bin" / name, os.X_OK))
                 self.assertEqual(
                     (prefix / "bin" / name).read_bytes(), (self.bundle / "bin" / name).read_bytes()
                 )
-            self.assertEqual((prefix / "share/doc/filmcraft/LICENSE-MIT").read_text(), version)
+            self.assertEqual((prefix / "share/doc/youcraft/LICENSE-MIT").read_text(), version)
             self.assertTrue((prefix / "share/icons/hicolor/test").is_file())
             self.assertTrue((prefix / "share/mime/packages/test.xml").is_file())
             self.assertEqual(other.read_text(), "unrelated\n")
         desktop = prefix / "share/applications" / f"{APP_ID}.desktop"
-        self.assertIn(f'Exec="{prefix}/bin/filmcraft" %F\n', desktop.read_text())
+        self.assertIn(f'Exec="{prefix}/bin/youcraft" %F\n', desktop.read_text())
         if shutil.which("desktop-file-validate"):
             subprocess.run(["desktop-file-validate", str(desktop)], check=True)
 
@@ -79,11 +79,11 @@ class InstallTests(unittest.TestCase):
         launched = prefix / "bin/launched"
         for _ in range(100):
             if launched.exists() and launched.read_text().splitlines() == [
-                str(prefix / "bin/filmcraft"), str(document)
+                str(prefix / "bin/youcraft"), str(document)
             ]:
                 break
             time.sleep(0.01)
-        self.assertEqual(launched.read_text().splitlines(), [str(prefix / "bin/filmcraft"), str(document)])
+        self.assertEqual(launched.read_text().splitlines(), [str(prefix / "bin/youcraft"), str(document)])
 
     def test_invalid_arguments_fail_before_writing(self):
         for args in (("--prefix",), ("--prefix", "relative"), ("--prefix", "/"), ("--unknown",),
@@ -96,7 +96,7 @@ class InstallTests(unittest.TestCase):
                 self.assertNotEqual(self.install(*args).returncode, 0)
 
     def test_incomplete_bundle_does_not_install(self):
-        (self.bundle / "bin/filmcraft-cli").unlink()
+        (self.bundle / "bin/youcraft-cli").unlink()
         prefix = self.root / "destination"
         result = self.install("--prefix", prefix)
         self.assertNotEqual(result.returncode, 0)
@@ -110,10 +110,10 @@ class InstallTests(unittest.TestCase):
         target = self.root / "target"
         binaries = target / "release"
         binaries.mkdir(parents=True)
-        for name in ("filmcraft", "filmcraft-cli"):
-            binary = binaries / name
-            binary.write_text("#!/bin/sh\necho 'FilmCraft fixture'\n")
-            binary.chmod(0o755)
+        # The packager reads GLIBC symbol versions from the Cargo outputs.
+        # Use a native glibc-linked ELF rather than a shell script stub.
+        for name in ("youcraft", "filmcraft-cli"):
+            shutil.copy2("/bin/true", binaries / name)
         dist = self.root / "dist"
         result = subprocess.run(
             ["bash", str(HERE / "package.sh"), "--skip-build", "--formats", "tar"],
@@ -125,6 +125,11 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(len(archives), 1)
         with tarfile.open(archives[0]) as archive:
             installer = next(m for m in archive.getmembers() if m.name.endswith("/install.sh"))
+            root = installer.name.rsplit("/", 1)[0]
+            for name in ("youcraft", "youcraft-cli"):
+                binary = archive.getmember(f"{root}/bin/{name}")
+                self.assertTrue(binary.isfile())
+                self.assertEqual(binary.mode & 0o777, 0o755)
             self.assertEqual(installer.mode & 0o777, 0o755)
             self.assertEqual(archive.extractfile(installer).read(), (HERE / "install.sh").read_bytes())
 
